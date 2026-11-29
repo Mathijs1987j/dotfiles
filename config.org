@@ -1,6 +1,6 @@
 #+TITLE: Configuration: NixOS, Emacs and LaTeX
 #+AUTHOR: MJ
-#+DATE: 2026-11-28
+#+DATE: 2026-11-29
 #+STARTUP: overview
 #+PROPERTY: header-args :mkdirp yes :noweb yes :eval no
 #+PROPERTY: header-args:emacs-lisp :tangle live/emacs/config.el :eval yes
@@ -2879,7 +2879,7 @@ let
 
   librewolf = pkgs.librewolf.override {
     extraPolicies.ExtensionSettings = {
-      "keepassxc-browser@keepassxc.org" = amo "keepassxc-browser"; # see Passwords
+      "keepassxc-browser@keepassxc.org" = amo "keepassxc-browser" // { private_browsing = true; }; # see Passwords
     };
   };
 in
@@ -4086,8 +4086,15 @@ language: change them in the file below, and rename the folders yourself.
 {
   users.users.${username}.packages = with pkgs; [
     nautilus
+    ffmpegthumbnailer # preview pictures for videos
     gnome-disk-utility # "Disks": format drives, check health
     seahorse # view the keyring: passwords, SSH keys
+  ];
+
+  # Preview pictures everywhere, also on the server (/mnt/server and SFTP).
+  # Nautilus's default is "on this computer only".
+  programs.dconf.profiles.user.databases = [
+    { settings."org/gnome/nautilus/preferences".show-image-thumbnails = "always"; }
   ];
 
   # The standard folders, and the file that names them for programs.

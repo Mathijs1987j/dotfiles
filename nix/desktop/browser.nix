@@ -11,7 +11,7 @@ let
 
   librewolf = pkgs.librewolf.override {
     extraPolicies.ExtensionSettings = {
-      "keepassxc-browser@keepassxc.org" = amo "keepassxc-browser"; # see Passwords
+      "keepassxc-browser@keepassxc.org" = amo "keepassxc-browser" // { private_browsing = true; }; # see Passwords
     };
   };
 in
