@@ -11,4 +11,5 @@
     shotcut
     pinta # paint-like
   ];
+  dotfiles.links.".config/mpv/mpv.conf" = "live/mpv/mpv.conf";
 }

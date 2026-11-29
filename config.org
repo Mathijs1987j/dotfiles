@@ -4056,9 +4056,16 @@ MuseScore and Shotcut have their own dark themes in their settings.
     shotcut
     pinta # paint-like
   ];
+  dotfiles.links.".config/mpv/mpv.conf" = "live/mpv/mpv.conf";
 }
 #+end_src
 
+mpv's own settings, read at every start: no rebuild needed after a change.
+
+#+begin_src conf :tangle live/mpv/mpv.conf
+# GENERATED from config.org ("Media and music"). Do not edit; edit config.org.
+keep-open=yes
+#+end_src
 * Files and disks: nix/desktop/files.nix
 :PROPERTIES:
 :header-args:nix: :tangle nix/desktop/files.nix
