@@ -102,7 +102,7 @@ changing this one value; see [[*Moving to the next release][Moving to the next r
 
 #+NAME: release
 #+begin_src text
-26.05
+26.11
 #+end_src
 
 *** Your login name
@@ -830,8 +830,8 @@ fi
 *** Moving to the next release
 
 Twice a year NixOS publishes a release (=YY.05= and =YY.11=); each is
-supported for seven months, so 26.05 until 31 December 2026. When the bar
-says "NixOS 26.11" (clicking it opens this section), within a few weeks:
+supported for seven months, so 26.11 until 30 June 2027. When the bar
+says "NixOS 27.05" (clicking it opens this section), within a few weeks:
 
 1. Read the release notes' section /Backward incompatibilities/
    (nixos.org/manual/nixos/stable/release-notes).
@@ -6852,9 +6852,10 @@ log in at the server's own keyboard.
     "<<ssh-key-laptop>>"
   ];
 
-  services.avahi.publish = {
-    enable = true;
-    addresses = true; # answer to server.local
+  # Announce this machine (since 26.11 in avahi's own setting names).
+  services.avahi.settings.publish = {
+    disable-publishing = false;
+    publish-addresses = true; # answer to server.local
   };
 }
 #+end_src
@@ -7017,7 +7018,7 @@ device, in Tailscale's console, or by letting it hand out addresses
 {
   services.adguardhome = {
     enable = true;
-    port = 3000; # the web page: http://server.local:3000
+    settings.http.address = "0.0.0.0:3000"; # the web page: http://server.local:3000
     openFirewall = true; # opens the web page's port only, not DNS
     # allowDHCP = true; # only when AdGuard Home also hands out addresses
   };

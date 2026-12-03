@@ -17,8 +17,9 @@
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINih+ZGH02hbjJeJwoQV0oYzQK8G/zgyMb/YHn6gmHZ+ mathijs@laptop"
   ];
 
-  services.avahi.publish = {
-    enable = true;
-    addresses = true; # answer to server.local
+  # Announce this machine (since 26.11 in avahi's own setting names).
+  services.avahi.settings.publish = {
+    disable-publishing = false;
+    publish-addresses = true; # answer to server.local
   };
 }

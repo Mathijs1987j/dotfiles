@@ -5,7 +5,7 @@
 {
   services.adguardhome = {
     enable = true;
-    port = 3000; # the web page: http://server.local:3000
+    settings.http.address = "0.0.0.0:3000"; # the web page: http://server.local:3000
     openFirewall = true; # opens the web page's port only, not DNS
     # allowDHCP = true; # only when AdGuard Home also hands out addresses
   };
