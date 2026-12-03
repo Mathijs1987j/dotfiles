@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # GENERATED from config.org ("Foundations / Rebuild status"). Do not edit; edit config.org.
 # dotfiles-status: one line of JSON for Waybar: "rebuild" when the Nix files
-# differ from the last rebuild, "rebuild boot" when they do while a new system
-# waits for the next boot, "reboot" when only that new system waits, and a
-# note when a new NixOS release is out that config.org does not follow yet.
+# differ from the last rebuild, "rebuild boot" when a rebuild would build for
+# the next boot (a new system already waits, or config.org follows another
+# NixOS release than the one running), "reboot" when a new system waits for
+# the next boot, and a note when a new NixOS release is out that config.org
+# does not follow yet.
 # dotfiles-status --click: what a click on the bar's item does.
 state="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
 text=""
@@ -13,29 +15,50 @@ changed=false
 if [ "$("$HOME/.local/bin/dotfiles-fingerprint" 2>/dev/null)" != "$(cat "$state/built" 2>/dev/null)" ]; then
   changed=true
 fi
+# The rules of rebuild (see config.org) that can be seen without building.
+# Rule 1: a new system waits for the next boot.
 waiting=false
 if [ "$(readlink -f /nix/var/nix/profiles/system)" != "$(readlink -f /run/current-system)" ]; then
   waiting=true
 fi
-if $changed && $waiting; then
+# Rule 2: config.org follows another release than the running system.
+configured=$(sed -nE 's|.*nixpkgs\.url = "github:NixOS/nixpkgs/nixos-([0-9]+\.[0-9]+)".*|\1|p' \
+  "$HOME/dotfiles/flake.nix" 2>/dev/null)
+running=$(sed -E 's/^([0-9]+\.[0-9]+).*/\1/' /run/current-system/nixos-version 2>/dev/null)
+jump=false
+if [ -n "$configured" ] && [ -n "$running" ] && [ "$configured" != "$running" ]; then
+  jump=true
+fi
+why=""
+if $waiting; then
+  why="a new system already waits for the next boot"
+elif $jump; then
+  why="config.org follows NixOS $configured, the running system is $running"
+fi
+
+if $changed && [ -n "$why" ]; then
   text="rebuild boot"
-  tooltip="The Nix files changed, and a new system already waits for the next boot (the weekly update). Click to rebuild for the next boot, then reboot."
+  tooltip="The Nix files changed, and $why. Click to build for the next boot, then reboot."
   class="rebuild"
 elif $changed; then
   text="rebuild"
-  tooltip="The Nix files changed since the last rebuild. Click to rebuild."
+  tooltip="The Nix files changed since the last rebuild. Click to rebuild (for the next boot instead, if systemd changes)."
   class="rebuild"
 elif $waiting; then
   text="reboot"
-  tooltip="A new system (the weekly update, or rebuild boot) starts at the next boot. Reboot to use it."
+  tooltip="A new system (the weekly update, or a rebuild for the next boot) waits. Click to reboot now (asks first)."
   class="reboot"
+elif $jump; then
+  text="rebuild boot"
+  tooltip="The running system is NixOS $running, but $why. Click to build for the next boot, then reboot."
+  class="rebuild"
 fi
 # The weekly job leaves the note; it is old news once flake.nix already
-# follows that release (the bar then says "rebuild" or "reboot" instead).
+# follows that release (the bar then says "rebuild boot" or "reboot" instead).
 release=""
 if [ -r /var/lib/dotfiles-update/new-release ]; then
   release=$(cat /var/lib/dotfiles-update/new-release)
-  if grep -qF "nixos-$release\"" "$HOME/dotfiles/flake.nix" 2>/dev/null; then
+  if [ "$release" = "$configured" ]; then
     release=""
   fi
 fi
@@ -50,10 +73,22 @@ if [ -n "$release" ]; then
 fi
 
 if [ "${1:-}" = --click ]; then
-  if [ "$class" = release ]; then
-    # Only the note: show what to do about it.
-    exec emacsclient -n -c -e '(progn (MJ-open-init-file) (org-link-open-from-string "[[*Moving to the next release]]"))'
-  fi
-  exec alacritty -e sh -c 'rebuild; printf "\nDone. Press Enter to close. "; read _'
+  # A terminal in its own scope: when a switch restarts Waybar (whose child
+  # this is), the terminal stays open.
+  in_terminal() { exec systemd-run --user --scope --quiet --collect -- alacritty -e bash -c "$1"; }
+  case "$class" in
+    release)
+      # Only the note: show what to do about it.
+      exec emacsclient -n -c -e '(progn (MJ-open-init-file) (org-link-open-from-string "[[*Moving to the next release]]"))'
+      ;;
+    reboot)
+      in_terminal 'read -r -p "Reboot now? [y/N] " answer; case "$answer" in [yY]*) systemctl reboot ;; esac'
+      ;;
+    *)
+      in_terminal 'rebuild; status=$?; echo
+        if [ "$status" -eq 0 ]; then printf "Done."; else printf "rebuild failed (exit code %s): see the messages above." "$status"; fi
+        printf " Press Enter to close. "; read -r _'
+      ;;
+  esac
 fi
 printf '{"text": "%s", "tooltip": "%s", "class": "%s"}\n' "$text" "$tooltip" "$class"

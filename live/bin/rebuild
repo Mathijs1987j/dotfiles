@@ -2,37 +2,93 @@
 # GENERATED from config.org ("Foundations / Rebuild status"). Do not edit; edit config.org.
 # rebuild [switch|boot|test|build] [nh options]: rebuild through nh, then
 # remember what was built (see dotfiles-fingerprint and dotfiles-status).
+# Without a mode it chooses: boot when switching now could restart the
+# session (the three rules in config.org), switch otherwise.
 set -euo pipefail
 state="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
-# A new system waits for the next boot (the weekly update, or an earlier
-# `rebuild boot`) when the boot default is not the running system.
-waiting=false
-if [ "$(readlink -f /nix/var/nix/profiles/system)" != "$(readlink -f /run/current-system)" ]; then
-  waiting=true
-fi
-mode=switch
+flake="$HOME/dotfiles"
+host=$(uname -n)
+
+# The release of a built system: its nixos-version file holds, for example,
+# 26.11.20261202.ddb397f.
+release_of() { sed -E 's/^([0-9]+\.[0-9]+).*/\1/' "$1/nixos-version" 2>/dev/null || true; }
+
+mode=""
 case "${1:-}" in
   switch | boot | test | build)
     mode=$1
     shift
     ;;
-  *)
-    # No mode given while a new system waits: never switch it in live.
-    if $waiting; then
-      if [ "$#" -eq 0 ] &&
-        [ "$("$HOME/.local/bin/dotfiles-fingerprint")" = "$(cat "$state/built" 2>/dev/null)" ]; then
-        echo "rebuild: nothing changed; the new system starts at the next boot. Reboot to use it."
-        exit 0
-      fi
-      echo "rebuild: a new system waits for the next boot, so this is 'rebuild boot'."
-      echo "         Reboot afterwards; 'rebuild switch' would switch now anyway."
-      mode=boot
-    fi
-    ;;
 esac
+
+# Rule 1: a new system already waits for the next boot (the weekly update,
+# or an earlier `rebuild boot`).
+waiting=false
+if [ "$(readlink -f /nix/var/nix/profiles/system)" != "$(readlink -f /run/current-system)" ]; then
+  waiting=true
+fi
+if [ -z "$mode" ] && $waiting && [ "$#" -eq 0 ] &&
+  [ "$("$HOME/.local/bin/dotfiles-fingerprint")" = "$(cat "$state/built" 2>/dev/null)" ]; then
+  echo "rebuild: nothing changed; the new system starts at the next boot. Reboot to use it."
+  exit 0
+fi
+
+# Why switching now could restart the session; empty when it is safe.
+reason=""
+if [ "$mode" != boot ] && [ "$mode" != build ]; then
+  if $waiting; then
+    reason="a new system already waits for the next boot"
+  fi
+  # Rules 2 and 3: does the configuration have another NixOS release, or
+  # another systemd, than the running system? Nix answers in a few seconds,
+  # without building. If it cannot (an error in the configuration), the
+  # build below reports the error.
+  if [ -z "$reason" ] && new=$(nix eval --raw "$flake#nixosConfigurations.$host.config" \
+    --apply 'c: "${c.system.nixos.release} ${c.systemd.package}"' 2> /dev/null); then
+    new_release=${new%% *}
+    new_systemd=${new#* }
+    running_release=$(release_of /run/current-system)
+    if [ "$new_release" != "$running_release" ]; then
+      reason="the configuration has NixOS $new_release, the running system $running_release"
+    elif [ "$new_systemd" != "$(readlink -f /run/current-system/systemd)" ]; then
+      reason="the configuration has a new systemd (${new_systemd#/nix/store/*-})"
+    fi
+  fi
+  # An update of flake.lock comes after this check and can change anything.
+  if [ -z "$reason" ]; then
+    for arg in "$@"; do
+      case "$arg" in
+        -u | --update | -U | --update-input*) reason="flake.lock is updated first" ;;
+      esac
+    done
+  fi
+fi
+
+if [ -n "$reason" ]; then
+  if [ -z "$mode" ]; then
+    echo "rebuild: $reason, so this builds for the next boot."
+    mode=boot
+  else
+    # switch or test, asked for explicitly.
+    echo "rebuild: $reason; '$mode' now can stop services and fail to start them"
+    read -r -p "         again (network, sound, the bar). $mode anyway? [y/N] " answer
+    case "$answer" in
+      [yY]*) ;;
+      *)
+        echo "rebuild: nothing done. 'rebuild' builds for the next boot."
+        exit 1
+        ;;
+    esac
+  fi
+fi
+mode=${mode:-switch}
+
 nh os "$mode" "$@"
 if [ "$mode" != build ]; then
   mkdir -p "$state"
   "$HOME/.local/bin/dotfiles-fingerprint" > "$state/built"
   pkill -RTMIN+8 waybar || true # the bar checks again now
+fi
+if [ "$mode" = boot ]; then
+  echo "rebuild: the new system starts at the next boot. Reboot to use it."
 fi

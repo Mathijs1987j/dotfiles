@@ -45,9 +45,10 @@ colour, an alias, the LaTeX preamble or the Emacs configuration does not.
    - stages the generated files in git, so Nix can see new ones;
    - says /Nothing to rebuild/ or /Nix files changed: run rebuild/, and
      checks niri's settings.
-4. If asked: =rebuild=. The bar shows "rebuild" until you do, or "rebuild
-   boot" while the weekly update waits for the next boot; =rebuild= then
-   builds for the next boot by itself. "reboot" means a new system is ready.
+4. If asked: =rebuild=, or click the bar. The bar shows "rebuild" until
+   you do, or "rebuild boot" when =rebuild= will build for the next boot
+   instead of switching (see [[*Rebuild status][Rebuild status]]). "reboot" means a new system
+   is ready; clicking it reboots, after a =y=.
 5. Commit this file together with the staged files (Magit: =C-x g=, =s= on
    =config.org=, =c c=), and push.
 
@@ -541,14 +542,35 @@ appears as you save, and disappears as the rebuild ends.
 =flake.lock= is deliberately not part of the fingerprint: the weekly update
 changes it and builds the result itself.
 
-The weekly update puts the new system in place *for the next boot*; until
-then the boot default differs from the running system, and both commands
-notice. The bar then shows "reboot", or "rebuild boot" when the Nix files
-changed too. And =rebuild= without a mode builds for the next boot instead
-of switching: switching a week of new versions into a running session can
-stop services and fail to start them again (this happened once: no network,
-no sound, no bar until a reboot). =rebuild switch= still switches when you
-ask for it.
+*Switch or boot.* Switching activates the new system in the running
+session: what changed is restarted. Usually that is quick and what you
+want. But some changes restart nearly everything at once, and a session
+does not always survive that: twice a switch left the laptop without
+network, sound or bar until a reboot (once with a week of updates, once
+with the move from 26.05 to 26.11). So =rebuild= without a mode first asks
+Nix, in a few seconds and without building, what the new system would be,
+and builds *for the next boot* instead of switching when one of three rules
+holds:
+
+1. a new system already waits for the next boot (the weekly update, or an
+   earlier =rebuild boot=), and switching would bring it in live;
+2. the configuration has another NixOS release than the running system
+   (each built system has a file =nixos-version=: =26.11.20261202.ddb397f=
+   is release 26.11);
+3. the configuration has another systemd than the running system (each
+   built system links to its systemd package): switching would restart
+   systemd itself, and through it most of the session.
+
+Otherwise it switches. A new kernel is not one of the rules: switching
+restarts nothing for it, the old kernel simply runs until the next reboot.
+=rebuild --update= also builds for the next boot, because the update comes
+after the check. =rebuild switch= and =rebuild test= ask before going
+against a rule.
+
+The bar applies the rules it can see without building, rules 1 and 2 (the
+release in =flake.nix=), and then says "rebuild boot" instead of "rebuild".
+Rule 3 only shows when =rebuild= runs: the bar said "rebuild", the terminal
+says it built for the next boot, and the bar then shows "reboot".
 
 #+begin_src sh :tangle live/bin/dotfiles-fingerprint :tangle-mode o755
 #!/usr/bin/env bash
@@ -564,69 +586,135 @@ cd "$HOME/dotfiles"
 } | sha256sum | cut -d' ' -f1
 #+end_src
 
-=rebuild= takes nh's subcommands: =rebuild= (=switch=: build, activate, make
-it the boot default), =rebuild boot= (from the next boot on), =rebuild test=
-(activate, but not for the next boot), =rebuild build= (only build). Extra
-options pass through: =rebuild boot --update= (the alias =update=) first
-updates every input, and uses the result from the next boot on.
+=rebuild= takes nh's subcommands: =rebuild= (=switch= or =boot=, by the
+rules above), =rebuild switch= (build, activate, make it the boot default),
+=rebuild boot= (from the next boot on), =rebuild test= (activate, but not
+for the next boot), =rebuild build= (only build). Extra options pass
+through: =rebuild boot --update= (the alias =update=) first updates every
+input, and uses the result from the next boot on.
 
 #+begin_src sh :tangle live/bin/rebuild :tangle-mode o755
 #!/usr/bin/env bash
 # GENERATED from config.org ("Foundations / Rebuild status"). Do not edit; edit config.org.
 # rebuild [switch|boot|test|build] [nh options]: rebuild through nh, then
 # remember what was built (see dotfiles-fingerprint and dotfiles-status).
+# Without a mode it chooses: boot when switching now could restart the
+# session (the three rules in config.org), switch otherwise.
 set -euo pipefail
 state="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
-# A new system waits for the next boot (the weekly update, or an earlier
-# `rebuild boot`) when the boot default is not the running system.
-waiting=false
-if [ "$(readlink -f /nix/var/nix/profiles/system)" != "$(readlink -f /run/current-system)" ]; then
-  waiting=true
-fi
-mode=switch
+flake="$HOME/dotfiles"
+host=$(uname -n)
+
+# The release of a built system: its nixos-version file holds, for example,
+# 26.11.20261202.ddb397f.
+release_of() { sed -E 's/^([0-9]+\.[0-9]+).*/\1/' "$1/nixos-version" 2>/dev/null || true; }
+
+mode=""
 case "${1:-}" in
   switch | boot | test | build)
     mode=$1
     shift
     ;;
-  *)
-    # No mode given while a new system waits: never switch it in live.
-    if $waiting; then
-      if [ "$#" -eq 0 ] &&
-        [ "$("$HOME/.local/bin/dotfiles-fingerprint")" = "$(cat "$state/built" 2>/dev/null)" ]; then
-        echo "rebuild: nothing changed; the new system starts at the next boot. Reboot to use it."
-        exit 0
-      fi
-      echo "rebuild: a new system waits for the next boot, so this is 'rebuild boot'."
-      echo "         Reboot afterwards; 'rebuild switch' would switch now anyway."
-      mode=boot
-    fi
-    ;;
 esac
+
+# Rule 1: a new system already waits for the next boot (the weekly update,
+# or an earlier `rebuild boot`).
+waiting=false
+if [ "$(readlink -f /nix/var/nix/profiles/system)" != "$(readlink -f /run/current-system)" ]; then
+  waiting=true
+fi
+if [ -z "$mode" ] && $waiting && [ "$#" -eq 0 ] &&
+  [ "$("$HOME/.local/bin/dotfiles-fingerprint")" = "$(cat "$state/built" 2>/dev/null)" ]; then
+  echo "rebuild: nothing changed; the new system starts at the next boot. Reboot to use it."
+  exit 0
+fi
+
+# Why switching now could restart the session; empty when it is safe.
+reason=""
+if [ "$mode" != boot ] && [ "$mode" != build ]; then
+  if $waiting; then
+    reason="a new system already waits for the next boot"
+  fi
+  # Rules 2 and 3: does the configuration have another NixOS release, or
+  # another systemd, than the running system? Nix answers in a few seconds,
+  # without building. If it cannot (an error in the configuration), the
+  # build below reports the error.
+  if [ -z "$reason" ] && new=$(nix eval --raw "$flake#nixosConfigurations.$host.config" \
+    --apply 'c: "${c.system.nixos.release} ${c.systemd.package}"' 2> /dev/null); then
+    new_release=${new%% *}
+    new_systemd=${new#* }
+    running_release=$(release_of /run/current-system)
+    if [ "$new_release" != "$running_release" ]; then
+      reason="the configuration has NixOS $new_release, the running system $running_release"
+    elif [ "$new_systemd" != "$(readlink -f /run/current-system/systemd)" ]; then
+      reason="the configuration has a new systemd (${new_systemd#/nix/store/*-})"
+    fi
+  fi
+  # An update of flake.lock comes after this check and can change anything.
+  if [ -z "$reason" ]; then
+    for arg in "$@"; do
+      case "$arg" in
+        -u | --update | -U | --update-input*) reason="flake.lock is updated first" ;;
+      esac
+    done
+  fi
+fi
+
+if [ -n "$reason" ]; then
+  if [ -z "$mode" ]; then
+    echo "rebuild: $reason, so this builds for the next boot."
+    mode=boot
+  else
+    # switch or test, asked for explicitly.
+    echo "rebuild: $reason; '$mode' now can stop services and fail to start them"
+    read -r -p "         again (network, sound, the bar). $mode anyway? [y/N] " answer
+    case "$answer" in
+      [yY]*) ;;
+      *)
+        echo "rebuild: nothing done. 'rebuild' builds for the next boot."
+        exit 1
+        ;;
+    esac
+  fi
+fi
+mode=${mode:-switch}
+
 nh os "$mode" "$@"
 if [ "$mode" != build ]; then
   mkdir -p "$state"
   "$HOME/.local/bin/dotfiles-fingerprint" > "$state/built"
   pkill -RTMIN+8 waybar || true # the bar checks again now
 fi
+if [ "$mode" = boot ]; then
+  echo "rebuild: the new system starts at the next boot. Reboot to use it."
+fi
 #+end_src
 
 =dotfiles-status= prints one line of JSON for Waybar's =custom/dotfiles=
 module (see [[*Bar: nix/desktop/waybar.nix][Bar]]). Empty text hides the module.
 =dotfiles-status --click= is what clicking that item does, so the script
-that decides what the bar says also decides what a click does: when only
-the "NixOS YY.MM" note shows, it opens [[*Moving to the next release][Moving to the next release]] in Emacs
-(a release jump is an edit, not a rebuild); otherwise it runs =rebuild= in a
-terminal. The note disappears as soon as =flake.nix= follows the new
-release, so after the move the bar shows only "rebuild" or "reboot".
+that decides what the bar says also decides what a click does:
+
+- "rebuild" or "rebuild boot": =rebuild= in a terminal, which ends with
+  "Done." or the error, and waits for Enter. The terminal runs in a
+  systemd scope of its own, so a switch that restarts Waybar (which
+  started it) no longer closes it halfway;
+- "reboot": a terminal asks "Reboot now? [y/N]", and =y= reboots;
+- only the "NixOS YY.MM" note: [[*Moving to the next release][Moving to the next release]] opens in Emacs
+  (a release jump is an edit, not a rebuild).
+
+The note disappears as soon as =flake.nix= follows the new release, so
+after the move the bar shows only "rebuild boot" or "reboot".
 
 #+begin_src sh :tangle live/bin/dotfiles-status :tangle-mode o755
 #!/usr/bin/env bash
 # GENERATED from config.org ("Foundations / Rebuild status"). Do not edit; edit config.org.
 # dotfiles-status: one line of JSON for Waybar: "rebuild" when the Nix files
-# differ from the last rebuild, "rebuild boot" when they do while a new system
-# waits for the next boot, "reboot" when only that new system waits, and a
-# note when a new NixOS release is out that config.org does not follow yet.
+# differ from the last rebuild, "rebuild boot" when a rebuild would build for
+# the next boot (a new system already waits, or config.org follows another
+# NixOS release than the one running), "reboot" when a new system waits for
+# the next boot, and a note when a new NixOS release is out that config.org
+# does not follow yet.
 # dotfiles-status --click: what a click on the bar's item does.
 state="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
 text=""
@@ -636,29 +724,50 @@ changed=false
 if [ "$("$HOME/.local/bin/dotfiles-fingerprint" 2>/dev/null)" != "$(cat "$state/built" 2>/dev/null)" ]; then
   changed=true
 fi
+# The rules of rebuild (see config.org) that can be seen without building.
+# Rule 1: a new system waits for the next boot.
 waiting=false
 if [ "$(readlink -f /nix/var/nix/profiles/system)" != "$(readlink -f /run/current-system)" ]; then
   waiting=true
 fi
-if $changed && $waiting; then
+# Rule 2: config.org follows another release than the running system.
+configured=$(sed -nE 's|.*nixpkgs\.url = "github:NixOS/nixpkgs/nixos-([0-9]+\.[0-9]+)".*|\1|p' \
+  "$HOME/dotfiles/flake.nix" 2>/dev/null)
+running=$(sed -E 's/^([0-9]+\.[0-9]+).*/\1/' /run/current-system/nixos-version 2>/dev/null)
+jump=false
+if [ -n "$configured" ] && [ -n "$running" ] && [ "$configured" != "$running" ]; then
+  jump=true
+fi
+why=""
+if $waiting; then
+  why="a new system already waits for the next boot"
+elif $jump; then
+  why="config.org follows NixOS $configured, the running system is $running"
+fi
+
+if $changed && [ -n "$why" ]; then
   text="rebuild boot"
-  tooltip="The Nix files changed, and a new system already waits for the next boot (the weekly update). Click to rebuild for the next boot, then reboot."
+  tooltip="The Nix files changed, and $why. Click to build for the next boot, then reboot."
   class="rebuild"
 elif $changed; then
   text="rebuild"
-  tooltip="The Nix files changed since the last rebuild. Click to rebuild."
+  tooltip="The Nix files changed since the last rebuild. Click to rebuild (for the next boot instead, if systemd changes)."
   class="rebuild"
 elif $waiting; then
   text="reboot"
-  tooltip="A new system (the weekly update, or rebuild boot) starts at the next boot. Reboot to use it."
+  tooltip="A new system (the weekly update, or a rebuild for the next boot) waits. Click to reboot now (asks first)."
   class="reboot"
+elif $jump; then
+  text="rebuild boot"
+  tooltip="The running system is NixOS $running, but $why. Click to build for the next boot, then reboot."
+  class="rebuild"
 fi
 # The weekly job leaves the note; it is old news once flake.nix already
-# follows that release (the bar then says "rebuild" or "reboot" instead).
+# follows that release (the bar then says "rebuild boot" or "reboot" instead).
 release=""
 if [ -r /var/lib/dotfiles-update/new-release ]; then
   release=$(cat /var/lib/dotfiles-update/new-release)
-  if grep -qF "nixos-$release\"" "$HOME/dotfiles/flake.nix" 2>/dev/null; then
+  if [ "$release" = "$configured" ]; then
     release=""
   fi
 fi
@@ -673,11 +782,23 @@ if [ -n "$release" ]; then
 fi
 
 if [ "${1:-}" = --click ]; then
-  if [ "$class" = release ]; then
-    # Only the note: show what to do about it.
-    exec emacsclient -n -c -e '(progn (MJ-open-init-file) (org-link-open-from-string "[[*Moving to the next release]]"))'
-  fi
-  exec alacritty -e sh -c 'rebuild; printf "\nDone. Press Enter to close. "; read _'
+  # A terminal in its own scope: when a switch restarts Waybar (whose child
+  # this is), the terminal stays open.
+  in_terminal() { exec systemd-run --user --scope --quiet --collect -- alacritty -e bash -c "$1"; }
+  case "$class" in
+    release)
+      # Only the note: show what to do about it.
+      exec emacsclient -n -c -e '(progn (MJ-open-init-file) (org-link-open-from-string "[[*Moving to the next release]]"))'
+      ;;
+    reboot)
+      in_terminal 'read -r -p "Reboot now? [y/N] " answer; case "$answer" in [yY]*) systemctl reboot ;; esac'
+      ;;
+    *)
+      in_terminal 'rebuild; status=$?; echo
+        if [ "$status" -eq 0 ]; then printf "Done."; else printf "rebuild failed (exit code %s): see the messages above." "$status"; fi
+        printf " Press Enter to close. "; read -r _'
+      ;;
+  esac
 fi
 printf '{"text": "%s", "tooltip": "%s", "class": "%s"}\n' "$text" "$tooltip" "$class"
 #+end_src
@@ -833,14 +954,23 @@ Twice a year NixOS publishes a release (=YY.05= and =YY.11=); each is
 supported for seven months, so 26.11 until 30 June 2027. When the bar
 says "NixOS 27.05" (clicking it opens this section), within a few weeks:
 
-1. Read the release notes' section /Backward incompatibilities/
-   (nixos.org/manual/nixos/stable/release-notes).
+1. Read the section /Backward Incompatibilities/ of the release notes.
+   They live in the nixpkgs repository on GitHub, on the branch
+   =nixos-YY.MM=: =nixos/doc/manual/release-notes/rl-YYMM.section.md= for
+   NixOS itself and =doc/release-notes/rl-YYMM.section.md= for the
+   packages (for 26.11:
+   github.com/NixOS/nixpkgs/blob/nixos-26.11/nixos/doc/manual/release-notes/rl-2611.section.md).
 2. Change [[*The NixOS release][The NixOS release]] to the new value and save. That is the only
    place the release is written.
 3. =rebuild build= (build only). Fix what the messages report: usually a
    renamed option, and the message names the new one.
-4. =rebuild boot=, reboot, and commit.
-5. Never change =system.stateVersion= in the machine sections: it records
+4. =rebuild=, or click "rebuild boot" in the bar: because the release
+   changes, it builds for the next boot by itself (see [[*Rebuild status][Rebuild status]]).
+   Reboot, then commit this file together with =flake.lock= (the first
+   build pinned the new nixpkgs) and push.
+5. The server follows at 04:00, or at once with =deploy-server=; the new
+   release brings a new kernel, so it reboots into it (see [[*Nightly updates: nix/server/updates.nix][Nightly updates]]).
+6. Never change =system.stateVersion= in the machine sections: it records
    the release a machine was /installed/ with.
 
 *** Switching to unstable instead
@@ -2145,17 +2275,17 @@ shows a strange value, pick the processor's sensor (=thermal-zone= or
     "on-click-right": "emacsclient -n -c -F '((name . \"todo-capture\"))' -e '(org-capture nil \"t\")'"
   },
 
-  // "rebuild" when the Nix files changed since the last rebuild (click to
-  // rebuild), "rebuild boot" when they did while an update waits for the next
-  // boot (the click then rebuilds for the next boot), "reboot" when only that
-  // update waits, and a note when a new NixOS release is out (the click then
-  // opens "Moving to the next release" in config.org).
+  // "rebuild" when the Nix files changed since the last rebuild, "rebuild
+  // boot" when that rebuild will be for the next boot (see Rebuild status in
+  // config.org), "reboot" when a new system waits for the next boot (the
+  // click asks, then reboots), and a note when a new NixOS release is out
+  // (the click opens "Moving to the next release" in config.org).
   "custom/dotfiles": {
     "exec": "$HOME/.local/bin/dotfiles-status",
     "return-type": "json",
     "interval": 60,
     "signal": 8, // pkill -RTMIN+8 waybar: check now (rebuild and saving do)
-    "on-click": "$HOME/.local/bin/dotfiles-status --click" // rebuild, or the release instructions
+    "on-click": "$HOME/.local/bin/dotfiles-status --click" // rebuild, reboot, or the release instructions
   },
 
   // Failed services, system and session: hidden while there are none.
@@ -2746,19 +2876,22 @@ Host server
     User mathijs
 #+end_src
 
-=deploy-server= does three things: push, let the server pull the live files,
-and, only when the Nix files changed since the last deploy, build the
-server's system here on the laptop and switch the server to it.
-=deploy-server --force= rebuilds regardless. The fingerprint covers all Nix
-files, so a desktop change also triggers a (quick, harmless) server build.
-nixos-rebuild's remote flags were renamed in recent releases; if =--sudo= or
-=--ask-sudo-password= is refused, =nixos-rebuild --help= names the current
-ones.
+=deploy-server= brings the server up to date now instead of at 04:00. It
+pushes, builds the server's system here on the laptop (faster than the
+server), copies it into the server's store, and starts the server's own
+nightly job (see [[*Nightly updates: nix/server/updates.nix][Nightly updates]]). That job pulls, finds the system
+already there, and switches to it or, after a kernel update, reboots into
+it; its messages appear at the end. So the server has one rule, in one
+place, whether the update comes at night or by hand. Copying needs your
+account to be trusted by the server's Nix, which it is: =@wheel= is in
+=trusted-users= (see [[*Nix itself: nix/core/nix.nix][Nix itself]]).
 
 #+begin_src sh :tangle live/bin/deploy-server :tangle-mode o755
 #!/usr/bin/env bash
 # GENERATED from config.org ("Desktop / Reaching the server"). Do not edit; edit config.org.
-# deploy-server [--force]: bring the server up to date with this repository.
+# deploy-server: bring the server up to date with this repository now,
+# instead of at 04:00: build its system here, copy it over, and run the
+# server's own nightly job, which switches or reboots by its rule.
 set -euo pipefail
 cd "$HOME/dotfiles"
 
@@ -2773,21 +2906,33 @@ if [ -n "$(git status --porcelain -- flake.nix flake.lock nix live)" ]; then
   exit 1
 fi
 
-# Live files: push, and let the server pull them. No rebuild.
+# 1. Push; the nightly job pulls it on the server.
 git push --quiet
-ssh "${cm[@]}" server 'git -C ~/dotfiles pull --ff-only --quiet'
-echo "deploy-server: live files updated"
 
-# Nix files: build here, switch there; only when they changed.
-state="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
-now=$("$HOME/.local/bin/dotfiles-fingerprint")
-if [ "${1:-}" = --force ] || [ "$now" != "$(cat "$state/deployed-server" 2>/dev/null)" ]; then
-  nixos-rebuild switch --flake .#server --target-host server --sudo --ask-sudo-password
-  mkdir -p "$state"
-  echo "$now" > "$state/deployed-server"
-  echo "deploy-server: the server runs the new system"
+# 2. Build the server's system here (faster than on the server), and copy
+#    it, with everything it needs, to the server's store.
+system=$(nix build --no-link --print-out-paths .#nixosConfigurations.server.config.system.build.toplevel)
+nix copy --to ssh-ng://server "$system"
+echo "deploy-server: the new system is on the server"
+
+# 3. The nightly job, now. It pulls, finds the system already built, and
+#    switches to it, or reboots into it after a kernel update. Then its
+#    messages from this run.
+echo "deploy-server: running the server's nightly job (asks the server's sudo password)"
+remote='sudo sh -c '\''start=$(date "+%Y-%m-%d %H:%M:%S")
+systemctl start server-update; status=$?
+journalctl -u server-update --since "$start" -o cat --no-pager
+exit $status'\'''
+if ssh -t "${cm[@]}" server "$remote"; then
+  echo "deploy-server: done"
 else
-  echo "deploy-server: Nix files unchanged; nothing to rebuild"
+  status=$?
+  if [ "$status" -eq 255 ]; then
+    echo "deploy-server: the connection closed; the server is rebooting (back in about a minute)."
+  else
+    echo "deploy-server: the nightly job failed on the server; see the messages above." >&2
+    exit "$status"
+  fi
 fi
 #+end_src
 
@@ -6872,9 +7017,22 @@ the weekly job it gets from the core role. And *the server switches at
 night, not at the next boot*: the weekly job makes a new system the default
 for the next boot, which suits a laptop, but a server hardly ever reboots.
 
-Every night at 04:00 the server pulls what the laptop pushed, builds it,
-and switches to it at once; after a kernel update it also reboots.
-=journalctl -u server-update= shows what it did.
+Every night at 04:00 the server pulls what the laptop pushed and builds
+it. Then:
+
+- *a new kernel*: it needs a reboot anyway, so the job makes the new
+  system the boot default and reboots into it, without switching live
+  first. A big switch (a new release, say) can stop services and fail to
+  start them again; with a reboot coming, that risk buys nothing. The
+  reboot follows ten seconds after the job ends, so the job itself always
+  finishes normally;
+- *anything else*, a new systemd included: it switches at once, so the
+  server never waits for a reboot.
+
+=deploy-server= on the laptop runs the same job right away (see
+[[*Reaching the server: nix/desktop/server-access.nix][Reaching the server]]); on the server itself,
+=sudo systemctl start server-update= does. =journalctl -u server-update=
+shows what it did.
 
 #+begin_src nix
 # GENERATED from config.org ("Home server / Nightly updates"). Do not edit; edit config.org.
@@ -6924,30 +7082,32 @@ in
 
 #+begin_src sh :tangle nix/server/server-update.sh
 # GENERATED from config.org ("Home server / Nightly updates"). Do not edit; edit config.org.
-# server-update: run nightly by systemd, as root. Nix defines $user, $home,
-# $repo and $host before this text.
+# server-update: run nightly by systemd, as root, and at once by deploy-server.
+# Nix defines $user, $home, $repo and $host before this text.
 as_user() { runuser -u "$user" -- env HOME="$home" "$@"; }
 
 # 1. What the laptop pushed. --ff-only: the server never makes commits.
 as_user git -C "$repo" pull --ff-only --quiet
 
-# 2. Build that commit, as you.
+# 2. Build that commit, as you (instant when deploy-server copied it here).
 system=$(as_user nix build --no-link --print-out-paths \
   "$repo#nixosConfigurations.$host.config.system.build.toplevel")
 
-# 3. Switch now, if it differs from what runs.
-if [ "$(readlink -f /run/current-system)" != "$system" ]; then
+# 3. Use it. A new kernel needs a reboot anyway, so then there is no live
+#    switch first: the new system becomes the boot default, and the server
+#    reboots into it. Every other change switches at once.
+if [ "$(readlink -f "$system/kernel")" != "$(readlink -f /run/booted-system/kernel)" ]; then
+  nix-env --profile /nix/var/nix/profiles/system --set "$system"
+  "$system/bin/switch-to-configuration" boot
+  echo "server-update: new kernel; rebooting into the new system in 10 seconds"
+  # In 10 seconds, so this job ends normally first (deploy-server waits for it).
+  systemd-run --quiet --on-active=10s "$(command -v systemctl)" reboot
+elif [ "$(readlink -f /run/current-system)" != "$system" ]; then
   nix-env --profile /nix/var/nix/profiles/system --set "$system"
   "$system/bin/switch-to-configuration" switch
   echo "server-update: switched to the new system"
 else
   echo "server-update: already up to date"
-fi
-
-# 4. A new kernel only runs after a reboot.
-if [ "$(readlink -f /run/booted-system/kernel)" != "$(readlink -f /run/current-system/kernel)" ]; then
-  echo "server-update: new kernel; rebooting"
-  systemctl reboot
 fi
 #+end_src
 

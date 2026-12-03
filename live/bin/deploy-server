@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # GENERATED from config.org ("Desktop / Reaching the server"). Do not edit; edit config.org.
-# deploy-server [--force]: bring the server up to date with this repository.
+# deploy-server: bring the server up to date with this repository now,
+# instead of at 04:00: build its system here, copy it over, and run the
+# server's own nightly job, which switches or reboots by its rule.
 set -euo pipefail
 cd "$HOME/dotfiles"
 
@@ -15,19 +17,31 @@ if [ -n "$(git status --porcelain -- flake.nix flake.lock nix live)" ]; then
   exit 1
 fi
 
-# Live files: push, and let the server pull them. No rebuild.
+# 1. Push; the nightly job pulls it on the server.
 git push --quiet
-ssh "${cm[@]}" server 'git -C ~/dotfiles pull --ff-only --quiet'
-echo "deploy-server: live files updated"
 
-# Nix files: build here, switch there; only when they changed.
-state="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
-now=$("$HOME/.local/bin/dotfiles-fingerprint")
-if [ "${1:-}" = --force ] || [ "$now" != "$(cat "$state/deployed-server" 2>/dev/null)" ]; then
-  nixos-rebuild switch --flake .#server --target-host server --sudo --ask-sudo-password
-  mkdir -p "$state"
-  echo "$now" > "$state/deployed-server"
-  echo "deploy-server: the server runs the new system"
+# 2. Build the server's system here (faster than on the server), and copy
+#    it, with everything it needs, to the server's store.
+system=$(nix build --no-link --print-out-paths .#nixosConfigurations.server.config.system.build.toplevel)
+nix copy --to ssh-ng://server "$system"
+echo "deploy-server: the new system is on the server"
+
+# 3. The nightly job, now. It pulls, finds the system already built, and
+#    switches to it, or reboots into it after a kernel update. Then its
+#    messages from this run.
+echo "deploy-server: running the server's nightly job (asks the server's sudo password)"
+remote='sudo sh -c '\''start=$(date "+%Y-%m-%d %H:%M:%S")
+systemctl start server-update; status=$?
+journalctl -u server-update --since "$start" -o cat --no-pager
+exit $status'\'''
+if ssh -t "${cm[@]}" server "$remote"; then
+  echo "deploy-server: done"
 else
-  echo "deploy-server: Nix files unchanged; nothing to rebuild"
+  status=$?
+  if [ "$status" -eq 255 ]; then
+    echo "deploy-server: the connection closed; the server is rebooting (back in about a minute)."
+  else
+    echo "deploy-server: the nightly job failed on the server; see the messages above." >&2
+    exit "$status"
+  fi
 fi
