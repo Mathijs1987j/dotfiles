@@ -3,7 +3,8 @@
 # dotfiles-status: one line of JSON for Waybar: "rebuild" when the Nix files
 # differ from the last rebuild, "rebuild boot" when they do while a new system
 # waits for the next boot, "reboot" when only that new system waits, and a
-# note when a new NixOS release is out.
+# note when a new NixOS release is out that config.org does not follow yet.
+# dotfiles-status --click: what a click on the bar's item does.
 state="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
 text=""
 tooltip=""
@@ -29,10 +30,30 @@ elif $waiting; then
   tooltip="A new system (the weekly update, or rebuild boot) starts at the next boot. Reboot to use it."
   class="reboot"
 fi
+# The weekly job leaves the note; it is old news once flake.nix already
+# follows that release (the bar then says "rebuild" or "reboot" instead).
+release=""
 if [ -r /var/lib/dotfiles-update/new-release ]; then
   release=$(cat /var/lib/dotfiles-update/new-release)
+  if grep -qF "nixos-$release\"" "$HOME/dotfiles/flake.nix" 2>/dev/null; then
+    release=""
+  fi
+fi
+if [ -n "$release" ]; then
+  if [ -z "$text" ]; then
+    tooltip="NixOS $release is out. Click to open Moving to the next release in config.org."
+  else
+    tooltip="$tooltip\\nNixOS $release is out: see Moving to the next release in config.org."
+  fi
   text="${text:+$text · }NixOS $release"
-  tooltip="${tooltip:+$tooltip\\n}NixOS $release is out: see Moving to the next release in config.org."
   class="${class:-release}"
+fi
+
+if [ "${1:-}" = --click ]; then
+  if [ "$class" = release ]; then
+    # Only the note: show what to do about it.
+    exec emacsclient -n -c -e '(progn (MJ-open-init-file) (org-link-open-from-string "[[*Moving to the next release]]"))'
+  fi
+  exec alacritty -e sh -c 'rebuild; printf "\nDone. Press Enter to close. "; read _'
 fi
 printf '{"text": "%s", "tooltip": "%s", "class": "%s"}\n' "$text" "$tooltip" "$class"
