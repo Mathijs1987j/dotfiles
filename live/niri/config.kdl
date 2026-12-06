@@ -256,9 +256,6 @@ binds {
     Ctrl+Alt+Delete { quit; }
 }
 
-// mako: notifications (config.org: Desktop / Notifications)
-spawn-at-startup "mako"
-
 // swayidle: lock and screens off when idle (config.org: Desktop / Lock and idle)
 spawn-at-startup "swayidle" "-w"
 

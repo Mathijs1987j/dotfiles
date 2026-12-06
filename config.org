@@ -2429,6 +2429,18 @@ mako draws notifications ("Signal: new message", "Battery low"). =Mod+N=
 dismisses them, =Mod+Shift+N= shows the last one again. After changing the
 settings: =makoctl reload=.
 
+*Started by systemd only.* mako ships its own user unit, =mako.service=,
+and the session bus starts that unit by itself the moment a program sends
+a notification while no notification daemon is running. So mako must have
+exactly one starter. It used to be started by niri as well
+(=spawn-at-startup=), and at login the two raced: a notification sent
+early (the weekly to-do reminder catching up on a missed Sunday evening)
+woke =mako.service= while niri started its own copy, the loser exited with
+"Failed to acquire service name: File exists", and Waybar showed a failed
+service. Now systemd starts mako's own unit with the session, and anything
+that notifies earlier simply waits for that one copy. No ExecStart here:
+mako's unit has it. =systemctl --user status mako= shows whether it runs.
+
 #+begin_src nix
 # GENERATED from config.org ("Desktop / Notifications"). Do not edit; edit config.org.
 # nix/desktop/mako.nix: notifications.
@@ -2437,6 +2449,12 @@ settings: =makoctl reload=.
 {
   users.users.${username}.packages = [ pkgs.mako ];
   dotfiles.links.".config/mako/config" = "live/mako/config";
+
+  # mako's own unit (and its D-Bus activation file), started with the
+  # session. The only way mako starts: see the prose.
+  systemd.packages = [ pkgs.mako ];
+  services.dbus.packages = [ pkgs.mako ];
+  systemd.user.services.mako.wantedBy = [ "graphical-session.target" ];
 }
 #+end_src
 
@@ -2448,11 +2466,6 @@ background-color=#<<base>>
 text-color=#<<text>>
 border-color=#<<blue>>
 font=<<font-ui>> 11
-#+end_src
-
-#+begin_src kdl
-// mako: notifications (config.org: Desktop / Notifications)
-spawn-at-startup "mako"
 #+end_src
 
 ** Lock and idle: nix/desktop/lock.nix
@@ -6795,7 +6808,9 @@ starts it. The timer runs only while you are logged in, because a
 notification needs the desktop. =Persistent= catches up on a Sunday evening
 that was missed. A click on the notification opens the list. The service
 quietly does nothing on a machine without the list (the USB stick).
-=systemctl --user start todo-review= shows it now.
+=systemctl --user start todo-review= shows it now. The service writes to
+the journal how the notification was closed, and what went wrong if
+something did: =journalctl --user -u todo-review=.
 
 #+begin_src nix
 # GENERATED from config.org ("Emacs / To-do list"). Do not edit; edit config.org.
@@ -6816,9 +6831,12 @@ quietly does nothing on a machine without the list (the USB stick).
       # Stays until clicked or dismissed; prints "default" when clicked.
       action=$(notify-send --app-name=To-do --expire-time=0 --wait \
         --action=default=Open "Weekly review" \
-        "Sort the Inbox into topics, mark what is done, then M-x MJ-org-archive-done.") || true
+        "Sort the Inbox into topics, mark what is done, then M-x MJ-org-archive-done.") \
+        || echo "notify-send exited with status $?" >&2
+      # In the journal: how the notification was closed.
+      echo "closed with action: ''${action:-none}"
       if [ "$action" = default ]; then
-        emacsclient -n -c "$file"
+        emacsclient -n -c "$file" || { echo "emacsclient could not open $file" >&2; exit 1; }
       fi
     '';
   };

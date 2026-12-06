@@ -16,9 +16,12 @@
       # Stays until clicked or dismissed; prints "default" when clicked.
       action=$(notify-send --app-name=To-do --expire-time=0 --wait \
         --action=default=Open "Weekly review" \
-        "Sort the Inbox into topics, mark what is done, then M-x MJ-org-archive-done.") || true
+        "Sort the Inbox into topics, mark what is done, then M-x MJ-org-archive-done.") \
+        || echo "notify-send exited with status $?" >&2
+      # In the journal: how the notification was closed.
+      echo "closed with action: ''${action:-none}"
       if [ "$action" = default ]; then
-        emacsclient -n -c "$file"
+        emacsclient -n -c "$file" || { echo "emacsclient could not open $file" >&2; exit 1; }
       fi
     '';
   };
