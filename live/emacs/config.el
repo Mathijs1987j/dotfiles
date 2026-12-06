@@ -392,11 +392,36 @@ Used in `cdlatex-tab-hook' so snippets work in LaTeX buffers."
   (use-package pdf-tools
     :init (pdf-loader-install)))
 
+(defun MJ-jinx-web-mode ()
+  "Spell-check the prose of a web-mode buffer (reveal.js slides)."
+  (setq-local jinx-include-faces nil) ; not only comments and strings
+  (jinx-mode 1))
+
 (unless MJ-windows-p
   (use-package jinx
-    :hook (text-mode . jinx-mode)
+    :hook ((text-mode . jinx-mode)
+           (web-mode  . MJ-jinx-web-mode))
     :bind ("M-$" . jinx-correct)
-    :custom (jinx-languages "en_US nl_NL")))
+    :custom (jinx-languages "en_US nl_NL")
+    :config
+    ;; web-mode: skip markup, CSS and JavaScript; check the slide text.
+    (add-to-list 'jinx-exclude-faces
+                 '(web-mode web-mode-html-tag-face
+                            web-mode-html-tag-bracket-face
+                            web-mode-html-attr-name-face
+                            web-mode-html-attr-equal-face
+                            web-mode-html-attr-value-face
+                            web-mode-html-entity-face
+                            web-mode-doctype-face
+                            web-mode-css-selector-face
+                            web-mode-css-property-name-face
+                            web-mode-function-name-face
+                            web-mode-variable-name-face
+                            web-mode-keyword-face
+                            web-mode-builtin-face
+                            web-mode-constant-face
+                            web-mode-type-face
+                            web-mode-string-face))))
 
 (when MJ-windows-p
   (use-package flyspell

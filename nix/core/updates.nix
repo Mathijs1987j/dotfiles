@@ -25,7 +25,7 @@ let
       home=${lib.escapeShellArg config.users.users.${username}.home}
       repo=${lib.escapeShellArg "${config.users.users.${username}.home}/dotfiles"}
       host=${lib.escapeShellArg hostName}
-      release=${lib.escapeShellArg "26.05"}
+      release=${lib.escapeShellArg "26.11"}
     ''
     + builtins.readFile ./dotfiles-update.sh;
   };
