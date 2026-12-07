@@ -1,0 +1,8 @@
+# GENERATED from config.org ("Media and music"). Do not edit; edit config.org.
+# Options used by every yt-dlp command; options typed on the command line win.
+-P ~/Videos
+-o "%(uploader)s/%(title)s [%(id)s].%(ext)s"
+--embed-metadata
+--embed-thumbnail
+--embed-chapters
+--merge-output-format mkv
