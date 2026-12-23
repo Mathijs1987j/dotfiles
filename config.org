@@ -1,6 +1,6 @@
 #+TITLE: Configuration: NixOS, Emacs and LaTeX
 #+AUTHOR: MJ
-#+DATE: 2026-12-07
+#+DATE: 2026-12-23
 #+STARTUP: overview
 #+PROPERTY: header-args :mkdirp yes :noweb yes :eval no
 #+PROPERTY: header-args:emacs-lisp :tangle live/emacs/config.el :eval yes
@@ -3362,7 +3362,7 @@ profile, so the window has its own app id, =qbittorrent-web=.
 profile="${XDG_DATA_HOME:-$HOME/.local/share}/librewolf-qbittorrent"
 mkdir -p "$profile"
 exec librewolf --profile "$profile" --name qbittorrent-web --class qbittorrent-web \
-  http://server.local:8080 "$@"
+  http://server:8080 "$@"
 #+end_src
 
 #+begin_src conf :tangle live/applications/qbittorrent-web.desktop
@@ -3841,6 +3841,7 @@ kind of preamble change that needs one. A package's page on CTAN
         csquotes
         etoolbox # used by csquotes
         enumitem
+	ulem
         # Links and cross-references
         hyperref
         cleveref
@@ -4006,6 +4007,7 @@ option clash.
 #+begin_src latex
 \RequirePackage{csquotes}
 \RequirePackage{enumitem}
+\RequirePackage[normalem]{ulem}
 #+end_src
 
 **** Links and cross-references

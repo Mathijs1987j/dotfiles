@@ -4,4 +4,4 @@
 profile="${XDG_DATA_HOME:-$HOME/.local/share}/librewolf-qbittorrent"
 mkdir -p "$profile"
 exec librewolf --profile "$profile" --name qbittorrent-web --class qbittorrent-web \
-  http://server.local:8080 "$@"
+  http://server:8080 "$@"

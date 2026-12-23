@@ -34,6 +34,7 @@
         csquotes
         etoolbox # used by csquotes
         enumitem
+	ulem
         # Links and cross-references
         hyperref
         cleveref
