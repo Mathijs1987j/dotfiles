@@ -2102,6 +2102,47 @@ case "$choice" in
 esac
 #+end_src
 
+** Boot screen: nix/desktop/bootscreen.nix
+:PROPERTIES:
+:header-args:nix: :tangle nix/desktop/bootscreen.nix
+:END:
+
+Plymouth draws a graphical splash from early boot until the login screen,
+with its own box for the disk password. Kernel messages cannot draw over
+that box, so the ACPI errors this laptop's firmware sometimes produces
+(=NPCF ... AE_NOT_FOUND=, harmless) no longer cut into the password while
+you type it. =Esc= on the splash shows the boot messages behind it.
+
+The default theme, =bgrt=, shows the manufacturer's logo from the firmware
+with a spinner below it. Other themes: =plymouth-set-default-theme --list=;
+pick one with ~boot.plymouth.theme = "spinner";~.
+
+After Plymouth hands over to the login screen, the kernel would still print
+its errors on the console tuigreet uses. =consoleLogLevel = 3= keeps
+error-level messages off the screen (critical ones still show); all of them
+are still in the journal: =journalctl -k -b -p err=. =quiet= and the two
+log settings after it hide the normal boot chatter as well.
+
+If a new boot ever fails to reach the password prompt, pick the previous
+generation in the boot menu; it boots without the splash.
+
+#+begin_src nix
+# GENERATED from config.org ("Desktop / Boot screen"). Do not edit; edit config.org.
+# nix/desktop/bootscreen.nix: Plymouth splash and a quiet console.
+{ ... }:
+
+{
+  boot.plymouth.enable = true; # graphical splash and password box
+
+  boot.consoleLogLevel = 3; # only critical kernel messages on screen
+  boot.kernelParams = [
+    "quiet" # no normal kernel boot messages
+    "udev.log_level=3" # udev: errors only
+    "rd.systemd.show_status=auto" # systemd status lines only when something is slow or fails
+  ];
+}
+#+end_src
+
 ** Login screen: nix/desktop/login.nix
 :PROPERTIES:
 :header-args:nix: :tangle nix/desktop/login.nix
