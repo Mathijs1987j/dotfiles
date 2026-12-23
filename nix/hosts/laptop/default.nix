@@ -12,6 +12,10 @@
   # An internal disk may register itself in the firmware's boot menu.
   boot.loader.efi.canTouchEfiVariables = true;
 
+  # The graphics driver from the very start of boot (early KMS): Plymouth
+  # gets real graphics at once, and the console doesn't change size later.
+  boot.initrd.kernelModules = [ "amdgpu" ];
+
   # Games (chapter "Games"): installed from ~/Games/installers on first start.
   games.caesar3.enable = true;
   games.civ4.enable = true;
