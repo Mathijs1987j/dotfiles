@@ -16,5 +16,6 @@
     "quiet" # no normal kernel boot messages
     "udev.log_level=3" # udev: errors only
     "rd.systemd.show_status=auto" # systemd status lines only when something is slow or fails
+    "fbcon=nodefer" # the console takes the screen at boot, not at the greeter's first frame
   ];
 }

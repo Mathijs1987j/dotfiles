@@ -1098,10 +1098,6 @@ themselves from the installers you put in =~/Games/installers= (see
   # An internal disk may register itself in the firmware's boot menu.
   boot.loader.efi.canTouchEfiVariables = true;
 
-  # The graphics driver from the very start of boot (early KMS): Plymouth
-  # gets real graphics at once, and the console doesn't change size later.
-  boot.initrd.kernelModules = [ "amdgpu" ];
-
   # Games (chapter "Games"): installed from ~/Games/installers on first start.
   games.caesar3.enable = true;
   games.civ4.enable = true;
@@ -2159,6 +2155,7 @@ generation in the boot menu; it boots with the set-up from before.
     "quiet" # no normal kernel boot messages
     "udev.log_level=3" # udev: errors only
     "rd.systemd.show_status=auto" # systemd status lines only when something is slow or fails
+    "fbcon=nodefer" # the console takes the screen at boot, not at the greeter's first frame
   ];
 }
 #+end_src
