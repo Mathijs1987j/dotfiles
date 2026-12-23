@@ -1,4 +1,5 @@
 #+TITLE: Configuration: NixOS, Emacs and LaTeX
+
 #+AUTHOR: MJ
 #+DATE: 2026-12-23
 #+STARTUP: overview
@@ -2113,9 +2114,18 @@ that box, so the ACPI errors this laptop's firmware sometimes produces
 (=NPCF ... AE_NOT_FOUND=, harmless) no longer cut into the password while
 you type it. =Esc= on the splash shows the boot messages behind it.
 
-The default theme, =bgrt=, shows the manufacturer's logo from the firmware
-with a spinner below it. Other themes: =plymouth-set-default-theme --list=;
-pick one with ~boot.plymouth.theme = "spinner";~.
+The theme is =abstract_ring= from adi1090x's collection: an animated ring
+in the middle of a black screen. Previews of all the themes are on
+[[https://github.com/adi1090x/plymouth-themes][github.com/adi1090x/plymouth-themes]]; to switch, put another name in both
+places below (=theme= and =selected_themes=). Only the selected themes are
+downloaded.
+
+Why not NixOS's default theme, =bgrt=? It centres the manufacturer's logo
+from the firmware, and this laptop's firmware has none, so the screen
+stays empty apart from a small NixOS logo at the bottom. It also shows the
+keyboard layout under the password box, which on NixOS comes out as a
+=/nix/store/...= path. Script themes such as =abstract_ring= draw their own
+password prompt, without that indicator.
 
 After Plymouth hands over to the login screen, the kernel would still print
 its errors on the console tuigreet uses. =consoleLogLevel = 3= keeps
@@ -2124,15 +2134,21 @@ are still in the journal: =journalctl -k -b -p err=. =quiet= and the two
 log settings after it hide the normal boot chatter as well.
 
 If a new boot ever fails to reach the password prompt, pick the previous
-generation in the boot menu; it boots without the splash.
+generation in the boot menu; it boots with the set-up from before.
 
 #+begin_src nix
 # GENERATED from config.org ("Desktop / Boot screen"). Do not edit; edit config.org.
 # nix/desktop/bootscreen.nix: Plymouth splash and a quiet console.
-{ ... }:
+{ pkgs, ... }:
 
 {
-  boot.plymouth.enable = true; # graphical splash and password box
+  boot.plymouth = {
+    enable = true; # graphical splash and password box
+    theme = "abstract_ring";
+    themePackages = [
+      (pkgs.adi1090x-plymouth-themes.override { selected_themes = [ "abstract_ring" ]; })
+    ];
+  };
 
   boot.consoleLogLevel = 3; # only critical kernel messages on screen
   boot.kernelParams = [
