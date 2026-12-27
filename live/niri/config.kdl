@@ -18,6 +18,7 @@ input {
         tap
         natural-scroll
         dwt                      // disable while typing
+        middle-emulation         // no middle-click zone: bottom strip is left | right
     }
     focus-follows-mouse max-scroll-amount="0%"
 }

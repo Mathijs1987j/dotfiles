@@ -1,7 +1,7 @@
 #+TITLE: Configuration: NixOS, Emacs and LaTeX
 
 #+AUTHOR: MJ
-#+DATE: 2026-12-23
+#+DATE: 2026-12-27
 #+STARTUP: overview
 #+PROPERTY: header-args :mkdirp yes :noweb yes :eval no
 #+PROPERTY: header-args:emacs-lisp :tangle live/emacs/config.el :eval yes
