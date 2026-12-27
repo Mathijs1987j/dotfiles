@@ -1725,6 +1725,13 @@ idle, tray), which come after the key bindings.
 
 Keyboard layout (the same as the system), touchpad and focus.
 
+By default the bottom strip of the touchpad has three invisible zones: left,
+a small middle one, and right. Pressing the bottom centre is then a middle
+click, which closes tabs and opens links in a new tab. =middle-emulation=
+removes the middle zone, so the strip is only left and right. Middle click
+is still there on purpose: press left and right together, or tap with three
+fingers (part of =tap=).
+
 #+begin_src kdl
 input {
     keyboard {
@@ -1738,6 +1745,7 @@ input {
         tap
         natural-scroll
         dwt                      // disable while typing
+        middle-emulation         // no middle-click zone: bottom strip is left | right
     }
     focus-follows-mouse max-scroll-amount="0%"
 }
