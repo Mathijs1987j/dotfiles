@@ -6936,6 +6936,42 @@ something did: =journalctl --user -u todo-review=.
 }
 #+end_src
 
+** Series list
+
+The list of series I have watched is one Org file, =series.org=: a level-1
+heading per series, with a status as its keyword, keywords as tags, a
+=RATING= property from 1 to 10 and comments as ordinary text below it. Its
+own top lines define the statuses, the allowed ratings and the table
+(=C-c C-x C-c= at the top of the file, =q= to close). Like the to-do list,
+the file is /state/ and not in the repository.
+
+*Sorting by rating.* Org's own sort by property (=C-c ^ r=) compares text,
+which puts 10 next to 1. =M-x MJ-series-sort-by-rating= compares numbers:
+highest first, series without a rating last. It reorders the headings in
+the file; =C-/= undoes it. It works on the Org file you are in, wherever
+that file is, and also while the table is open.
+
+#+begin_src emacs-lisp
+(defun MJ-series-sort-by-rating ()
+  "Sort the series in this Org file by RATING, highest first.
+Series without a rating come last."
+  (interactive)
+  (unless (derived-mode-p 'org-mode)
+    (user-error "Not in an Org file"))
+  ;; The table makes the text read-only: close it, sort, open it again.
+  (let ((table (bound-and-true-p org-columns-overlays)))
+    (when table (org-columns-quit))
+    (save-excursion
+      (goto-char (point-min))
+      (org-sort-entries
+       nil ?F                           ; F: by a function, reversed
+       (lambda () (string-to-number (or (org-entry-get nil "RATING") "0")))
+       #'<))
+    (when table
+      (goto-char (point-min))
+      (org-columns))))
+#+end_src
+
 ** Terminal
 
 *[NixOS]* A full terminal inside Emacs (eat does not support Windows).

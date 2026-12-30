@@ -616,6 +616,25 @@ entries below are archived.  Both files are saved."
 
   (add-hook 'after-save-hook #'MJ--todo-tell-bar))
 
+(defun MJ-series-sort-by-rating ()
+  "Sort the series in this Org file by RATING, highest first.
+Series without a rating come last."
+  (interactive)
+  (unless (derived-mode-p 'org-mode)
+    (user-error "Not in an Org file"))
+  ;; The table makes the text read-only: close it, sort, open it again.
+  (let ((table (bound-and-true-p org-columns-overlays)))
+    (when table (org-columns-quit))
+    (save-excursion
+      (goto-char (point-min))
+      (org-sort-entries
+       nil ?F                           ; F: by a function, reversed
+       (lambda () (string-to-number (or (org-entry-get nil "RATING") "0")))
+       #'<))
+    (when table
+      (goto-char (point-min))
+      (org-columns))))
+
 (unless MJ-windows-p
   (use-package eat
     :commands eat))
