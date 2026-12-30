@@ -635,6 +635,32 @@ Series without a rating come last."
       (goto-char (point-min))
       (org-columns))))
 
+(defun MJ-series-update-count ()
+  "Fill in the \"# Count:\" line at the top of a series list, if there is one."
+  (when (derived-mode-p 'org-mode)
+    (org-with-wide-buffer
+     (goto-char (point-min))
+     (when (re-search-forward "^# Count:.*$" (min (point-max) 2000) t)
+       (let ((line (match-beginning 0)) (end (match-end 0)) (total 0) counts)
+         (org-map-entries
+          (lambda ()
+            (when (= (org-current-level) 1)
+              (setq total (1+ total))
+              (let ((state (or (org-get-todo-state) "no status")))
+                (setf (alist-get state counts 0 nil #'equal)
+                      (1+ (alist-get state counts 0 nil #'equal)))))))
+         (let ((new (format "# Count: %d series (%s)" total
+                            (mapconcat (lambda (c) (format "%d %s" (cdr c) (downcase (car c))))
+                                       (sort counts (lambda (a b) (> (cdr a) (cdr b))))
+                                       ", "))))
+           (unless (string= new (buffer-substring-no-properties line end))
+             (delete-region line end)
+             (goto-char line)
+             (insert new))))))))
+
+(add-hook 'org-mode-hook
+          (lambda () (add-hook 'before-save-hook #'MJ-series-update-count nil t)))
+
 (unless MJ-windows-p
   (use-package eat
     :commands eat))
